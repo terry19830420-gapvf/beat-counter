@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#111219">
+<title>Hustle Counter</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: single narrow column. Giant count on top, tempo controls, then mode card (mic or song). */
+:root{
+  --bg:#eceef3; --surface:#f8f9fb; --ink:#15171f; --muted:#596074; --line:#d1d5df;
+  --accent:#c81d68; --accent-ink:#ffffff; --dot-off:#cbd0dc; --soft:#e3e6ee;
+  --font-display:'Space Grotesk','Helvetica Neue',Arial,sans-serif;
+  --font-body:'Inter','Helvetica Neue',Arial,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111219; --surface:#1a1c26; --ink:#eceef5; --muted:#9aa0b4; --line:#2b2e3d;
+    --accent:#ff5c9d; --accent-ink:#1a0610; --dot-off:#343849; --soft:#242736; color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.45;
+  padding-block:calc(20px + env(safe-area-inset-top,0px)) calc(40px + env(safe-area-inset-bottom,0px));
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:460px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+h1{font-family:var(--font-display);font-size:1.5rem;margin:0;letter-spacing:-.01em;text-wrap:balance}
+.sub{color:var(--muted);margin:2px 0 0;font-size:.9rem}
+button,input,label{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible,label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}
+.label{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:0 0 8px}
+
+.seg{display:flex;background:var(--soft);border-radius:10px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:transparent;padding:9px 6px;border-radius:8px;font-weight:600;color:var(--muted);min-height:40px}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+
+.count{text-align:center;padding:18px 16px 20px}
+#num{font-family:var(--font-display);font-weight:700;font-size:clamp(6.5rem,34vw,9.5rem);line-height:1;font-variant-numeric:tabular-nums;color:var(--ink)}
+#num.one{color:var(--accent)}
+#num.idle{color:var(--dot-off)}
+.dots{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:12px;min-height:32px}
+.dot{width:32px;height:32px;border-radius:50%;background:var(--soft);color:var(--muted);display:grid;place-items:center;font-size:.85rem;font-weight:700;transition:transform .08s,background .08s}
+.dot.on{background:var(--accent);color:var(--accent-ink);transform:scale(1.2)}
+
+.bpm-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.step{width:56px;height:56px;border-radius:12px;border:1px solid var(--line);background:var(--soft);font-size:1.6rem;font-weight:600;line-height:1}
+.bpm{text-align:center;min-width:0}
+#bpmv{font-family:var(--font-display);font-weight:700;font-size:3.2rem;line-height:1;font-variant-numeric:tabular-nums}
+.unit{font-size:.75rem;letter-spacing:.08em;color:var(--muted);font-weight:600}
+.fine{display:flex;justify-content:center;gap:10px;margin-top:10px}
+.fine button,.chip{border:1px solid var(--line);background:var(--soft);border-radius:999px;padding:6px 14px;font-weight:500;min-height:36px;font-variant-numeric:tabular-nums}
+.chip[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+input[type=range]{width:100%;accent-color:var(--accent);margin:14px 0 4px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.tap{width:100%;margin-top:12px;min-height:56px;border-radius:12px;border:2px solid var(--ink);background:transparent;font-weight:700;font-size:1.05rem;letter-spacing:.04em}
+.tap:active{background:var(--ink);color:var(--bg)}
+
+.opts{display:flex;flex-direction:column;gap:12px}
+.toggles{display:flex;gap:18px;flex-wrap:wrap}
+.toggles label{display:flex;align-items:center;gap:8px;min-height:36px}
+.toggles input{width:20px;height:20px;accent-color:var(--accent)}
+
+.go{width:100%;min-height:62px;border-radius:14px;border:0;background:var(--accent);color:var(--accent-ink);font-family:var(--font-display);font-weight:700;font-size:1.35rem;letter-spacing:.02em}
+.go[data-running="true"]{background:var(--ink);color:var(--bg)}
+.go:disabled{opacity:.4;cursor:not-allowed}
+
+.file{display:flex;align-items:center;justify-content:center;min-height:52px;border:1.5px dashed var(--muted);border-radius:12px;font-weight:600;cursor:pointer;text-align:center;padding:8px 12px;overflow-wrap:anywhere}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.status{margin:10px 0 0;color:var(--muted);font-size:.9rem;overflow-wrap:anywhere}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.row button{flex:1;min-width:90px;min-height:44px;border:1px solid var(--line);background:var(--soft);border-radius:10px;font-weight:600}
+.time{display:flex;justify-content:space-between;color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums}
+.meter{height:10px;background:var(--soft);border-radius:5px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--accent);transition:width .1s linear}
+details summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}
+.slide{display:block;margin-top:10px}
+.slide span{display:flex;justify-content:space-between;font-size:.9rem}
+.note{color:var(--muted);font-size:.82rem;margin:0}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion: reduce){.dot,.meter i{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Hustle Counter</h1>
+    <p class="sub">用語音喊 and 1 2 3，聽著音樂自動對速度。</p>
+  </header>
+
+  <div class="seg" role="group" aria-label="模式">
+    <button id="tab-metro" aria-pressed="false">節拍器</button>
+    <button id="tab-mic" aria-pressed="true">聽音樂</button>
+    <button id="tab-song" aria-pressed="false">載入歌曲</button>
+  </div>
+
+  <section class="card count" aria-label="目前拍數">
+    <div id="num" class="idle">–</div>
+    <div id="dots" class="dots"></div>
+  </section>
+
+  <section class="card" id="mic-card" aria-label="聽音樂">
+    <p class="label">聽音樂</p>
+    <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+    <p class="status" id="mic-status">按「開始」，把手機或 iPad 放在喇叭附近。聽 5 到 10 秒會自動鎖定速度。</p>
+    <div class="row">
+      <button class="half">½×</button>
+      <button class="dbl">2×</button>
+      <button id="redetect">重新偵測</button>
+      <button class="onehere">這拍是 1</button>
+    </div>
+  </section>
+
+  <section class="card" aria-label="速度">
+    <p class="label">速度</p>
+    <div class="bpm-row">
+      <button class="step" id="b-dn" aria-label="減 1 BPM">−</button>
+      <div class="bpm"><div id="bpmv">112</div><div class="unit">BPM</div></div>
+      <button class="step" id="b-up" aria-label="加 1 BPM">+</button>
+    </div>
+    <div class="fine">
+      <button id="f-dn">−0.1</button>
+      <button id="f-up">+0.1</button>
+    </div>
+    <input type="range" id="bpm-slider" min="60" max="180" step="1" value="112" aria-label="BPM 滑桿">
+    <div class="chips" id="chips"></div>
+    <button class="tap" id="tap">點拍測速（跟著音樂連點）</button>
+  </section>
+
+  <section class="card" id="song-card" hidden aria-label="歌曲">
+    <p class="label">歌曲</p>
+    <label class="file"><input type="file" id="file" accept="audio/*"><span id="file-name">選擇手機或 iPad 裡的歌曲檔</span></label>
+    <p class="status" id="status">載入後會自動偵測 BPM 和第一拍的位置。</p>
+    <div class="row">
+      <button class="half">½×</button>
+      <button class="dbl">2×</button>
+      <button class="onehere">這拍是 1</button>
+    </div>
+    <input type="range" id="seek" min="0" max="100" step="0.1" value="0" disabled aria-label="播放位置">
+    <div class="time"><span id="t-cur">0:00</span><span id="t-tot">0:00</span></div>
+  </section>
+
+  <section class="card opts" aria-label="設定">
+    <div>
+      <p class="label">喊法</p>
+      <div class="seg" id="len-seg" role="group" aria-label="喊法">
+        <button data-pat="hustle" aria-pressed="true">1 2 3 and</button>
+        <button data-pat="eight" aria-pressed="false">1 到 8</button>
+      </div>
+    </div>
+    <div class="toggles">
+      <label><input type="checkbox" id="t-voice" checked> 語音喊拍</label>
+      <label><input type="checkbox" id="t-click"> 節拍聲</label>
+    </div>
+    <p class="note" id="voice-note" hidden>這個瀏覽器沒有語音功能，會只播節拍聲。</p>
+    <details>
+      <summary>細部調整</summary>
+      <label class="slide"><span><b>語音提前</b><em id="lead-v">120 ms</em></span>
+        <input type="range" id="lead" min="0" max="300" step="10" value="120"></label>
+      <label class="slide" id="nudge-wrap"><span><b>拍點微調</b><em id="nudge-v">0 ms</em></span>
+        <input type="range" id="nudge" min="-250" max="250" step="5" value="0"></label>
+    </details>
+  </section>
+
+  <button class="go" id="go" data-running="false">開始</button>
+  <p class="note">用麥克風時請戴耳機聽喊拍，音樂用外放，這樣麥克風才不會收到喊拍的聲音。iPad 請關閉靜音模式。</p>
+</main>
+
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var $$ = function(sel){ return Array.prototype.slice.call(document.querySelectorAll(sel)); };
+  /* Slots are half-beats. Hustle cycle is 3 beats: 1, 2, 3, then "and" half a beat after 3, then 1 again. */
+  var PATS = {
+    hustle:{ slots:['one',null,'two',null,'three','and'], tokens:['1','2','3','&'], oneIdx:0 },
+    eight:{ slots:['one',null,'two',null,'three',null,'four',null,'five',null,'six',null,'seven',null,'eight',null],
+            tokens:['1','2','3','4','5','6','7','8'], oneIdx:0 }
+  };
+  var REACT = 0.1;
+  var S = { mode:'mic', bpm:112, pat:'hustle', voice:true, click:false, lead:120, nudge:0,
+            running:false, buffer:null, src:null, firstBeat:0, countShift:0,
+            songT0:0, songP0:0, startAt:0, nextK:0, seek:0 };
+  var mic = { stream:null, src:null, proc:null, mute:null, env:new Float32Array(1200), fc:0, fps:100,
+              tRef:0, fRef:0, y:0, pl:0, pf:0, aL:0, aF:0, n:0, level:0, loudAt:0,
+              locked:false, userLock:false, anchor:0, cand:[], conf:0, anTimer:null, meterTimer:null };
+  var ctx = null, timer = null, wake = null, raf = 0, seeking = false;
+  var voiceOK = ('speechSynthesis' in window) && ('SpeechSynthesisUtterance' in window);
+  if(!voiceOK){ $('voice-note').hidden = false; S.voice = false; $('t-voice').checked = false; $('t-voice').disabled = true; }
+
+  function mod(a,n){ return ((a % n) + n) % n; }
+  function period(){ return 60 / S.bpm; }
+  function ensureCtx(){ if(!ctx){ var AC = window.AudioContext || window.webkitAudioContext; ctx = new AC(); } return ctx; }
+  function fmtBpm(v){ return Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1); }
+  function fmtTime(s){ s = Math.max(0, Math.floor(s)); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); }
+  function setMicStatus(t){ var el = $('mic-status'); if(el.textContent !== t) el.textContent = t; }
+
+  /* ---------- display ---------- */
+  function renderDots(){
+    var d = $('dots'); d.innerHTML = '';
+    PATS[S.pat].tokens.forEach(function(t){
+      var s = document.createElement('span'); s.className='dot'; s.textContent = t; d.appendChild(s);
+    });
+  }
+  function showSlot(idx){
+    var P = PATS[S.pat], ti = 0;
+    for(var q=0;q<idx;q++) if(P.slots[q]) ti++;
+    var n = $('num'); n.textContent = P.tokens[ti]; n.className = P.slots[idx] === 'one' ? 'one' : '';
+    var kids = $('dots').children;
+    for(var i=0;i<kids.length;i++) kids[i].classList.toggle('on', i === ti);
+  }
+  function showIdle(){
+    var n = $('num'); n.textContent = '–'; n.className = 'idle';
+    var kids = $('dots').children; for(var i=0;i<kids.length;i++) kids[i].classList.remove('on');
+  }
+  function renderBpm(){
+    $('bpmv').textContent = fmtBpm(S.bpm);
+    var sl = $('bpm-slider'); sl.value = Math.round(S.bpm);
+    var chips = $('chips').children;
+    for(var i=0;i<chips.length;i++) chips[i].setAttribute('aria-pressed', String(Math.round(S.bpm) === +chips[i].dataset.v));
+  }
+  [96,104,112,120,128].forEach(function(v){
+    var b = document.createElement('button'); b.className='chip'; b.textContent = v; b.dataset.v = v;
+    b.setAttribute('aria-pressed','false');
+    b.addEventListener('click', function(){ setBpm(v); });
+    $('chips').appendChild(b);
+  });
+
+  /* ---------- tempo ---------- */
+  function beatTime(b){
+    var p = period();
+    if(S.mode === 'song') return S.songT0 + (S.firstBeat + S.nudge/1000 + b*p - S.songP0);
+    if(S.mode === 'mic') return mic.anchor + b*p + S.nudge/1000;
+    return S.startAt + b*p;
+  }
+  function songPos(){ return ctx.currentTime - S.songT0 + S.songP0; }
+  function resync(){
+    if(!S.running || !ctx) return;
+    if(S.mode === 'song'){
+      S.nextK = Math.ceil((songPos() + 0.05 - S.firstBeat - S.nudge/1000) / (period()/2));
+    }
+  }
+  function setBpm(v, fromAnalysis){
+    v = Math.min(220, Math.max(40, Math.round(v*10)/10));
+    if(S.running && ctx && S.mode === 'metro'){
+      var nt = beatTime(S.nextK/2); S.bpm = v; S.startAt = nt - (S.nextK/2) * period();
+    } else if(S.running && ctx && S.mode === 'mic' && mic.locked){
+      var tc = ctx.currentTime, nc = (tc - mic.anchor) / period();
+      S.bpm = v; mic.anchor = tc - nc * period();
+    } else { S.bpm = v; resync(); }
+    if(!fromAnalysis && S.mode === 'mic') mic.userLock = true;
+    renderBpm();
+  }
+  var taps = [];
+  $('tap').addEventListener('click', function(){
+    var now = performance.now();
+    if(taps.length && now - taps[taps.length-1] > 2000) taps = [];
+    taps.push(now); if(taps.length > 7) taps.shift();
+    if(taps.length >= 3){
+      var sum = 0; for(var i=1;i<taps.length;i++) sum += taps[i] - taps[i-1];
+      var avg = sum / (taps.length - 1);
+      setBpm(Math.round(60000 / avg));
+    }
+  });
+  $('b-dn').addEventListener('click', function(){ setBpm(S.bpm - 1); });
+  $('b-up').addEventListener('click', function(){ setBpm(S.bpm + 1); });
+  $('f-dn').addEventListener('click', function(){ setBpm(S.bpm - 0.1); });
+  $('f-up').addEventListener('click', function(){ setBpm(S.bpm + 0.1); });
+  $('bpm-slider').addEventListener('input', function(e){ setBpm(+e.target.value); });
+  $$('.half').forEach(function(b){ b.addEventListener('click', function(){ setBpm(S.bpm / 2); }); });
+  $$('.dbl').forEach(function(b){ b.addEventListener('click', function(){ setBpm(S.bpm * 2); }); });
+
+  function markOne(){
+    if(!S.running || !ctx) return;
+    var jf;
+    if(S.mode === 'song') jf = 2 * Math.round((songPos() - REACT - S.firstBeat - S.nudge/1000) / period());
+    else if(S.mode === 'mic' && mic.locked) jf = 2 * Math.round((ctx.currentTime - REACT - mic.anchor - S.nudge/1000) / period());
+    else return;
+    S.countShift = PATS[S.pat].oneIdx - jf;
+  }
+  $$('.onehere').forEach(function(b){ b.addEventListener('click', markOne); });
+  $('redetect').addEventListener('click', function(){
+    mic.userLock = false; mic.locked = false; mic.cand = []; showIdle();
+    if(S.running) setMicStatus('重新偵測中…');
+  });
+
+  /* ---------- options ---------- */
+  var lenBtns = $('len-seg').querySelectorAll('button');
+  lenBtns.forEach(function(b){
+    b.addEventListener('click', function(){
+      S.pat = b.dataset.pat; S.countShift = 0;
+      lenBtns.forEach(function(x){ x.setAttribute('aria-pressed', String(x === b)); });
+      renderDots(); if(!S.running) showIdle();
+      if(S.running) $('go').title = '';
+    });
+  });
+  $('t-voice').addEventListener('change', function(e){ S.voice = e.target.checked; });
+  $('t-click').addEventListener('change', function(e){ S.click = e.target.checked; });
+  $('lead').addEventListener('input', function(e){ S.lead = +e.target.value; $('lead-v').textContent = S.lead + ' ms'; });
+  $('nudge').addEventListener('input', function(e){ S.nudge = +e.target.value; $('nudge-v').textContent = S.nudge + ' ms'; resync(); });
+
+  function setMode(m){
+    if(S.mode === m) return;
+    if(S.running) stop();
+    S.mode = m;
+    ['metro','mic','song'].forEach(function(k){ $('tab-' + k).setAttribute('aria-pressed', String(k === m)); });
+    $('song-card').hidden = (m !== 'song');
+    $('mic-card').hidden = (m !== 'mic');
+    $('nudge-wrap').hidden = (m === 'metro');
+    if(m === 'mic'){ S.click = false; $('t-click').checked = false; }
+    $('go').disabled = (m === 'song' && !S.buffer);
+    $('go').textContent = '開始';
+    showIdle();
+  }
+  $('tab-metro').addEventListener('click', function(){ setMode('metro'); });
+  $('tab-mic').addEventListener('click', function(){ setMode('mic'); });
+  $('tab-song').addEventListener('click', function(){ setMode('song'); });
+
+  /* ---------- sound ---------- */
+  function clickAt(t, accent, soft){
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'square'; o.frequency.value = accent ? 1600 : (soft ? 700 : 1000);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(accent ? 0.35 : (soft ? 0.1 : 0.2), t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.06);
+  }
+  function say(word){
+    if(!voiceOK) return;
+    try{
+      var u = new SpeechSynthesisUtterance(word);
+      u.lang = 'en-US'; u.rate = 1.6; u.pitch = word === 'one' ? 1.3 : 1;
+      window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+    }catch(e){}
+  }
+  function fire(j, t){
+    var slots = PATS[S.pat].slots;
+    var idx = mod(j + S.countShift, slots.length), word = slots[idx];
+    if(!word) return;
+    var dt = Math.max(0, (t - ctx.currentTime) * 1000);
+    if(S.click) clickAt(t, word === 'one', word === 'and');
+    setTimeout(function(){ if(S.running) showSlot(idx); }, dt);
+    if(S.voice) setTimeout(function(){ if(S.running) say(word); }, Math.max(0, dt - S.lead));
+  }
+  function tick(){
+    var now = ctx.currentTime, horizon = now + 0.15;
+    if(S.mode === 'song' && now > S.songT0 + (S.buffer.duration - S.songP0) + 0.3){ S.seek = 0; stop(); return; }
+    if(S.mode === 'mic' && !mic.locked) return;
+    while(true){
+      var t = beatTime(S.nextK / 2);
+      if(t > horizon) break;
+      if(t >= now - 0.03) fire(S.nextK, t);
+      S.nextK++;
+    }
+  }
+
+  /* ---------- tempo estimation (shared) ---------- */
+  function prep(env){
+    var n = env.length, w = 100, run = 0, sm = new Float32Array(n);
+    for(var m=0;m<n;m++){ run += env[m]; if(m >= w) run -= env[m-w]; sm[m] = env[m] - run / Math.min(m+1, w); }
+    return sm;
+  }
+  function estimate(sm, fps, loBpm, hiBpm, phaseN){
+    var n = sm.length, z = 0, i;
+    for(i=0;i<n;i++) z += sm[i]*sm[i];
+    z = z / n || 1e-9;
+    function acf(lag){
+      var l0 = Math.floor(lag), fr = lag - l0, s = 0, cnt = 0;
+      for(var q=0; q + l0 + 1 < n; q++){ s += sm[q] * (sm[q+l0] * (1-fr) + sm[q+l0+1] * fr); cnt++; }
+      return cnt ? s / cnt : 0;
+    }
+    var best = -1e9, bestLag = fps * 60 / ((loBpm + hiBpm) / 2), bestRaw = 0;
+    for(var lag = fps*60/hiBpm; lag <= fps*60/loBpm; lag += 0.1){
+      var bpm = fps*60 / lag;
+      var prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 112) / 0.7, 2));
+      var raw = acf(lag) + 0.5 * acf(lag*2);
+      var sc = raw * prior;
+      if(sc > best){ best = sc; bestLag = lag; bestRaw = raw; }
+    }
+    var nP = Math.min(n, phaseN || n), bestPh = 0, bestS = -1e9;
+    for(var ph = 0; ph < bestLag; ph += 0.5){
+      var tot = 0;
+      for(var idx = ph; idx < nP - 1; idx += bestLag){
+        var ii = Math.round(idx);
+        tot += sm[ii] + 0.5 * ((sm[ii-1] || 0) + (sm[ii+1] || 0));
+      }
+      if(tot > bestS){ bestS = tot; bestPh = ph; }
+    }
+    return { bpm: fps*60 / bestLag, lag: bestLag, conf: Math.max(0, bestRaw / (1.5 * z)), ph: bestPh };
+  }
+
+  /* ---------- microphone ---------- */
+  function micFrameTime(f){ return mic.tRef + (f - mic.fRef) / mic.fps; }
+  function onAudio(e){
+    var inp = e.inputBuffer.getChannelData(0), len = inp.length, sr = ctx.sampleRate;
+    var hop = Math.round(sr / 100), coef = 1 - Math.exp(-2 * Math.PI * 180 / sr), peak = 0;
+    for(var i=0;i<len;i++){
+      var s = inp[i];
+      mic.y += coef * (s - mic.y);
+      mic.aL += mic.y * mic.y; mic.aF += s * s; mic.n++;
+      if(mic.n === hop){
+        var low = Math.log(1 + 200 * Math.sqrt(mic.aL / hop));
+        var full = Math.log(1 + 200 * Math.sqrt(mic.aF / hop));
+        mic.env[mic.fc % 1200] = Math.max(0, low - mic.pl) * 2 + Math.max(0, full - mic.pf);
+        var rms = Math.sqrt(mic.aF / hop); if(rms > peak) peak = rms;
+        mic.fc++; mic.pl = low; mic.pf = full; mic.aL = 0; mic.aF = 0; mic.n = 0;
+      }
+    }
+    var tNow = ctx.currentTime;
+    mic.tRef = tNow - mic.n / sr; mic.fRef = mic.fc - 1; mic.fps = sr / hop;
+    mic.level = Math.max(peak, mic.level * 0.85);
+    if(peak > 0.004) mic.loudAt = tNow;
+  }
+  function meterTick(){
+    var db = 20 * Math.log10(Math.max(mic.level, 1e-5));
+    $('meter').style.width = Math.max(0, Math.min(1, (db + 60) / 50)) * 100 + '%';
+  }
+  function consistent(list){
+    var m = 0; list.forEach(function(x){ m += x; }); m /= list.length;
+    return list.every(function(x){ return Math.abs(x / m - 1) < 0.03; }) ? m : 0;
+  }
+  function analyzeMic(){
+    if(!S.running || S.mode !== 'mic' || !ctx) return;
+    var now = ctx.currentTime;
+    if(now - mic.loudAt > 3){
+      mic.locked = false; mic.cand = []; showIdle();
+      setMicStatus('沒有聽到音樂。把裝置靠近喇叭，或調大音量。'); return;
+    }
+    if(mic.fc < 400){ setMicStatus('聽音樂中…'); return; }
+    var W = Math.min(mic.fc, 1000), a = new Float32Array(W);
+    for(var i=0;i<W;i++) a[i] = mic.env[(mic.fc - W + i) % 1200];
+    var sm = prep(a);
+    var lo = 65, hi = 190;
+    if(mic.userLock){ lo = S.bpm * 0.94; hi = S.bpm * 1.06; }
+    var r = estimate(sm, mic.fps, lo, hi, W);
+    mic.conf = r.conf;
+    if(r.conf < 0.05){ if(!mic.locked) setMicStatus('節奏不明顯，繼續聽…'); return; }
+    var est = Math.round(r.bpm * 10) / 10;
+    var idxStar = r.ph + Math.floor((W - 1 - r.ph) / r.lag) * r.lag;
+    var tb = micFrameTime(mic.fc - W + idxStar);
+    mic.cand.push(est); if(mic.cand.length > 4) mic.cand.shift();
+    var c3 = mic.cand.length >= 3 ? consistent(mic.cand.slice(-3)) : 0;
+    function lockNow(bpm){
+      S.bpm = Math.round(bpm * 10) / 10; renderBpm();
+      mic.anchor = tb; mic.locked = true;
+      S.nextK = Math.ceil((now + 0.1 - mic.anchor) / (period() / 2));
+    }
+    if(!mic.locked){
+      if(c3){ lockNow(c3); }
+      else { setMicStatus('偵測中… 約 ' + fmtBpm(est) + ' BPM'); return; }
+    } else {
+      if(Math.abs(est / S.bpm - 1) < 0.03){
+        setBpm(S.bpm + 0.3 * (est - S.bpm), true);
+      } else if(!mic.userLock && mic.cand.length >= 4 && consistent(mic.cand)){
+        lockNow(consistent(mic.cand));
+      }
+      var p = period(), err = ((tb - mic.anchor) / p);
+      err = (err - Math.round(err)) * p;
+      mic.anchor += 0.3 * err;
+    }
+    setMicStatus('已鎖定 ' + fmtBpm(S.bpm) + ' BPM（信心 ' + Math.min(99, Math.round(r.conf * 100)) + '%）。喊的 1 不對時，在你聽到 1 的那一拍按「這拍是 1」。');
+  }
+
+  async function startMic(){
+    var stream;
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
+    }catch(err){
+      var name = err && err.name;
+      setMicStatus(name === 'NotAllowedError' || name === 'SecurityError'
+        ? '麥克風沒有開啟。請在瀏覽器的網站設定允許麥克風，這個頁面也必須是 https 網址。'
+        : '找不到可用的麥克風。');
+      return false;
+    }
+    try{ await ctx.resume(); }catch(e){}
+    var src = ctx.createMediaStreamSource(stream);
+    var proc = ctx.createScriptProcessor(2048, 1, 1);
+    var mute = ctx.createGain(); mute.gain.value = 0;
+    proc.onaudioprocess = onAudio;
+    src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+    mic.stream = stream; mic.src = src; mic.proc = proc; mic.mute = mute;
+    mic.env.fill(0); mic.fc = 0; mic.y = 0; mic.pl = 0; mic.pf = 0; mic.aL = 0; mic.aF = 0; mic.n = 0;
+    mic.level = 0; mic.loudAt = ctx.currentTime; mic.locked = false; mic.cand = []; mic.conf = 0;
+    mic.anTimer = setInterval(analyzeMic, 1000);
+    mic.meterTimer = setInterval(meterTick, 100);
+    setMicStatus('聽音樂中…');
+    return true;
+  }
+  function stopMic(){
+    clearInterval(mic.anTimer); clearInterval(mic.meterTimer);
+    try{ if(mic.proc){ mic.proc.onaudioprocess = null; mic.proc.disconnect(); } }catch(e){}
+    try{ if(mic.src) mic.src.disconnect(); }catch(e){}
+    try{ if(mic.mute) mic.mute.disconnect(); }catch(e){}
+    if(mic.stream) mic.stream.getTracks().forEach(function(t){ t.stop(); });
+    mic.stream = mic.src = mic.proc = mic.mute = null; mic.locked = false;
+    $('meter').style.width = '0';
+  }
+
+  /* ---------- run ---------- */
+  async function start(){
+    ensureCtx();
+    try{ await ctx.resume(); }catch(e){}
+    if(voiceOK){ try{ var u = new SpeechSynthesisUtterance(' '); u.volume = 0; window.speechSynthesis.speak(u); }catch(e){} }
+    try{ if(navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); }catch(e){ wake = null; }
+    var now = ctx.currentTime;
+    if(S.mode === 'song'){
+      if(!S.buffer) return;
+      var from = Math.min(S.seek, Math.max(0, S.buffer.duration - 1));
+      S.songP0 = from; S.songT0 = now + 0.2;
+      var src = ctx.createBufferSource(); src.buffer = S.buffer; src.connect(ctx.destination);
+      src.start(S.songT0, from); S.src = src;
+      S.nextK = Math.ceil((from - S.firstBeat - S.nudge/1000) / (period()/2) - 1e-6);
+    } else if(S.mode === 'mic'){
+      S.countShift = 0; S.nextK = 0;
+      var ok = await startMic();
+      if(!ok){ if(wake){ try{ wake.release(); }catch(e){} wake = null; } return; }
+    } else {
+      S.startAt = now + 0.2; S.nextK = 0; S.countShift = 0;
+    }
+    S.running = true;
+    timer = setInterval(tick, 25); tick();
+    $('go').dataset.running = 'true'; $('go').textContent = '停止';
+    if(S.mode === 'song') loopUI();
+  }
+  function stop(){
+    S.running = false;
+    clearInterval(timer); timer = null;
+    cancelAnimationFrame(raf);
+    if(S.src){ try{ S.src.stop(); }catch(e){} S.src = null; }
+    if(S.mode === 'mic'){ stopMic(); setMicStatus('已停止。按「開始」再聽一次。'); }
+    if(voiceOK){ try{ window.speechSynthesis.cancel(); }catch(e){} }
+    if(wake){ try{ wake.release(); }catch(e){} wake = null; }
+    showIdle();
+    $('go').dataset.running = 'false'; $('go').textContent = '開始';
+  }
+  $('go').addEventListener('click', function(){ if(S.running) stop(); else start(); });
+
+  function loopUI(){
+    if(!S.running || S.mode !== 'song') return;
+    var p = Math.max(0, Math.min(S.buffer.duration, songPos()));
+    if(!seeking){ $('seek').value = p; }
+    $('t-cur').textContent = fmtTime(p);
+    raf = requestAnimationFrame(loopUI);
+  }
+  $('seek').addEventListener('pointerdown', function(){ seeking = true; });
+  $('seek').addEventListener('input', function(e){ $('t-cur').textContent = fmtTime(+e.target.value); });
+  $('seek').addEventListener('change', function(e){
+    seeking = false; S.seek = +e.target.value;
+    if(S.running){ stop(); start(); }
+  });
+
+  /* ---------- song analysis ---------- */
+  function analyzeBuffer(buf){
+    var sr = buf.sampleRate, fps = 100, hop = Math.round(sr / fps);
+    var a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null;
+    var n = Math.min(Math.floor(a.length / hop), fps * 150);
+    var low = new Float32Array(n), full = new Float32Array(n), y = 0, coef = 0.04;
+    for(var i=0;i<n;i++){
+      var el = 0, ef = 0, base = i * hop;
+      for(var j=0;j<hop;j++){
+        var s = b ? (a[base+j] + b[base+j]) * 0.5 : a[base+j];
+        y += coef * (s - y); el += y*y; ef += s*s;
+      }
+      low[i] = Math.log(1 + 200 * Math.sqrt(el / hop));
+      full[i] = Math.log(1 + 200 * Math.sqrt(ef / hop));
+    }
+    var env = new Float32Array(n);
+    for(var k=1;k<n;k++) env[k] = Math.max(0, low[k] - low[k-1]) * 2 + Math.max(0, full[k] - full[k-1]);
+    var r = estimate(prep(env), fps, 65, 190, fps * 60);
+    return { bpm: Math.round(r.bpm * 10) / 10, first: r.ph / fps };
+  }
+
+  $('file').addEventListener('change', async function(e){
+    var f = e.target.files && e.target.files[0]; if(!f) return;
+    if(S.running) stop();
+    $('file-name').textContent = f.name;
+    $('status').textContent = '分析中，請稍等…';
+    $('go').disabled = true;
+    try{
+      ensureCtx();
+      var ab = await f.arrayBuffer();
+      var buf = await ctx.decodeAudioData(ab);
+      var r = analyzeBuffer(buf);
+      S.buffer = buf; S.firstBeat = r.first; S.countShift = 0; S.seek = 0;
+      S.bpm = r.bpm; renderBpm();
+      var sk = $('seek'); sk.max = buf.duration; sk.value = 0; sk.disabled = false;
+      $('t-cur').textContent = '0:00'; $('t-tot').textContent = fmtTime(buf.duration);
+      $('status').textContent = '偵測到 ' + fmtBpm(r.bpm) + ' BPM，第一拍在 ' + r.first.toFixed(2) + ' 秒。若數字差一半或一倍，按 ½× 或 2×；喊的 1 不在你要的拍上，播放時按「這拍是 1」。';
+      $('go').disabled = false;
+    }catch(err){
+      S.buffer = null;
+      $('status').textContent = '這個檔案讀不了。請換 mp3、m4a 或 wav 檔試試。';
+    }
+  });
+
+  setMode('metro'); setMode('mic');
+  renderDots(); renderBpm(); showIdle();
+})();
+</script>
+</body>
+</html>
