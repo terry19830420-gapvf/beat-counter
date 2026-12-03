@@ -187,7 +187,7 @@ details summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;alig
             running:false, buffer:null, src:null, firstBeat:0, countShift:0,
             songT0:0, songP0:0, startAt:0, nextK:0, seek:0 };
   var mic = { stream:null, src:null, proc:null, mute:null, env:new Float32Array(1200), fc:0, fps:100,
-              tRef:0, fRef:0, y:0, pl:0, pf:0, ph:0, ps:0, aL:0, aF:0, aH:0, n:0, level:0, loudAt:0,
+              tRef:0, fRef:0, aF:0, n:0, buf:new Float32Array(1024), bp:0, prevB:new Float32Array(8), edges:null, sr0:0, level:0, loudAt:0,
               locked:false, userLock:false, anchor:0, cand:[], conf:0, anTimer:null, meterTimer:null };
   var ctx = null, timer = null, wake = null, raf = 0, seeking = false;
   var voiceOK = ('speechSynthesis' in window) && ('SpeechSynthesisUtterance' in window);
@@ -396,21 +396,54 @@ details summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;alig
 
   /* ---------- microphone ---------- */
   function micFrameTime(f){ return mic.tRef + (f - mic.fRef) / mic.fps; }
+  /* Spectral-flux onset envelope: 1024-point FFT every 10 ms, 7 log-spaced bands, per-band log compression. */
+  var FFTN = 1024, WIN = new Float32Array(FFTN), COS = new Float32Array(FFTN/2), SIN = new Float32Array(FFTN/2), REV = new Uint16Array(FFTN);
+  (function(){
+    for(var i=0;i<FFTN;i++) WIN[i] = 0.5 - 0.5 * Math.cos(2*Math.PI*i/(FFTN-1));
+    for(var k=0;k<FFTN/2;k++){ COS[k] = Math.cos(2*Math.PI*k/FFTN); SIN[k] = -Math.sin(2*Math.PI*k/FFTN); }
+    var bits = Math.log2(FFTN);
+    for(var j=0;j<FFTN;j++){ var r = 0; for(var b=0;b<bits;b++) r |= ((j >> b) & 1) << (bits-1-b); REV[j] = r; }
+  })();
+  var fre = new Float32Array(FFTN), fim = new Float32Array(FFTN);
+  function fft(){
+    for(var i=0;i<FFTN;i++){ var j = REV[i]; if(j > i){ var t = fre[i]; fre[i] = fre[j]; fre[j] = t; } }
+    for(var size=2; size<=FFTN; size<<=1){
+      var half = size >> 1, step = FFTN / size;
+      for(var st=0; st<FFTN; st+=size){
+        for(var k=0, ti=0; k<half; k++, ti+=step){
+          var a = st + k, b = a + half;
+          var tr = fre[b]*COS[ti] - fim[b]*SIN[ti], tim = fre[b]*SIN[ti] + fim[b]*COS[ti];
+          fre[b] = fre[a] - tr; fim[b] = fim[a] - tim; fre[a] += tr; fim[a] += tim;
+        }
+      }
+    }
+  }
+  var BAND_HZ = [30,100,200,400,800,1600,3200,6400];
+  function micFrame(sr){
+    var bp = mic.bp, i;
+    for(i=0;i<FFTN;i++){ fre[i] = mic.buf[(bp + i) % FFTN] * WIN[i]; fim[i] = 0; }
+    fft();
+    var binHz = sr / FFTN, on = 0;
+    for(var bnd=0; bnd<7; bnd++){
+      var lo = Math.max(1, Math.round(BAND_HZ[bnd] / binHz)), hi = Math.min(FFTN/2, Math.round(BAND_HZ[bnd+1] / binHz));
+      var sum = 0;
+      for(var k=lo;k<hi;k++) sum += Math.sqrt(fre[k]*fre[k] + fim[k]*fim[k]);
+      var v = Math.log(1 + 200 * sum / (FFTN/4));
+      on += Math.max(0, v - mic.prevB[bnd]); mic.prevB[bnd] = v;
+    }
+    return on;
+  }
   function onAudio(e){
     var inp = e.inputBuffer.getChannelData(0), len = inp.length, sr = ctx.sampleRate;
-    var hop = Math.round(sr / 100), coef = 1 - Math.exp(-2 * Math.PI * 180 / sr), peak = 0;
+    var hop = Math.round(sr / 100), peak = 0;
     for(var i=0;i<len;i++){
       var s = inp[i];
-      mic.y += coef * (s - mic.y);
-      var d = s - mic.ps; mic.ps = s;
-      mic.aL += mic.y * mic.y; mic.aF += s * s; mic.aH += d * d; mic.n++;
+      mic.buf[mic.bp] = s; mic.bp = (mic.bp + 1) % FFTN;
+      mic.aF += s * s; mic.n++;
       if(mic.n === hop){
-        var low = Math.log(1 + 200 * Math.sqrt(mic.aL / hop));
-        var full = Math.log(1 + 200 * Math.sqrt(mic.aF / hop));
-        var high = Math.log(1 + 100 * Math.sqrt(mic.aH / hop));
-        mic.env[mic.fc % 1200] = Math.max(0, low - mic.pl) + Math.max(0, full - mic.pf) + Math.max(0, high - mic.ph);
+        mic.env[mic.fc % 1200] = micFrame(sr);
         var rms = Math.sqrt(mic.aF / hop); if(rms > peak) peak = rms;
-        mic.fc++; mic.pl = low; mic.pf = full; mic.ph = high; mic.aL = 0; mic.aF = 0; mic.aH = 0; mic.n = 0;
+        mic.fc++; mic.aF = 0; mic.n = 0;
       }
     }
     var tNow = ctx.currentTime;
@@ -425,6 +458,10 @@ details summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;alig
   function consistent(list){
     var m = 0; list.forEach(function(x){ m += x; }); m /= list.length;
     return list.every(function(x){ return Math.abs(x / m - 1) < 0.03; }) ? m : 0;
+  }
+  /* True when a is the same pulse as b read at a different metrical level (x2, x1.5, x2/3, x0.5). */
+  function related(a, b){
+    return [0.5, 2/3, 1.5, 2].some(function(k){ return Math.abs(a / (b * k) - 1) < 0.04; });
   }
   function analyzeMic(){
     if(!S.running || S.mode !== 'mic' || !ctx) return;
@@ -441,15 +478,15 @@ details summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;alig
     if(mic.userLock){ lo = S.bpm * 0.94; hi = S.bpm * 1.06; }
     var r = estimate(sm, mic.fps, lo, hi, W);
     mic.conf = r.conf;
-    if(r.conf < (mic.locked ? 0.06 : 0.15)){
+    if(r.conf < (mic.locked ? 0.04 : 0.06)){
       if(!mic.locked){ mic.cand = []; setMicStatus('節奏不明顯（信心 ' + Math.round(r.conf * 100) + '%），繼續聽…請靠近喇叭或調大音量。'); }
       return;
     }
     var est = Math.round(r.bpm * 10) / 10;
     var idxStar = r.ph + Math.floor((W - 1 - r.ph) / r.lag) * r.lag;
     var tb = micFrameTime(mic.fc - W + idxStar);
-    mic.cand.push(est); if(mic.cand.length > 4) mic.cand.shift();
-    var c3 = mic.cand.length >= 3 ? consistent(mic.cand.slice(-3)) : 0;
+    mic.cand.push(est); if(mic.cand.length > 6) mic.cand.shift();
+    var c3 = mic.cand.length >= 5 ? consistent(mic.cand.slice(-5)) : 0;
     function lockNow(bpm){
       S.bpm = Math.round(bpm * 10) / 10; renderBpm();
       mic.anchor = tb; mic.locked = true;
@@ -457,11 +494,11 @@ details summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;alig
     }
     if(!mic.locked){
       if(c3){ lockNow(c3); }
-      else { setMicStatus('偵測中… 約 ' + fmtBpm(est) + ' BPM'); return; }
+      else { setMicStatus('偵測中… 約 ' + fmtBpm(est) + ' BPM（信心 ' + Math.round(r.conf * 100) + '%）'); return; }
     } else {
       if(Math.abs(est / S.bpm - 1) < 0.03){
         setBpm(S.bpm + 0.3 * (est - S.bpm), true);
-      } else if(!mic.userLock && mic.cand.length >= 4 && consistent(mic.cand)){
+      } else if(!mic.userLock && mic.cand.length >= 6 && consistent(mic.cand) && !related(consistent(mic.cand), S.bpm)){
         lockNow(consistent(mic.cand));
       }
       var p = period(), err = ((tb - mic.anchor) / p);
@@ -489,7 +526,7 @@ details summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;alig
     proc.onaudioprocess = onAudio;
     src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
     mic.stream = stream; mic.src = src; mic.proc = proc; mic.mute = mute;
-    mic.env.fill(0); mic.fc = 0; mic.y = 0; mic.ps = 0; mic.pl = 0; mic.pf = 0; mic.ph = 0; mic.aL = 0; mic.aF = 0; mic.aH = 0; mic.n = 0;
+    mic.env.fill(0); mic.buf.fill(0); mic.prevB.fill(0); mic.bp = 0; mic.fc = 0; mic.aF = 0; mic.n = 0;
     mic.level = 0; mic.loudAt = ctx.currentTime; mic.locked = false; mic.cand = []; mic.conf = 0;
     mic.anTimer = setInterval(analyzeMic, 1000);
     mic.meterTimer = setInterval(meterTick, 100);
